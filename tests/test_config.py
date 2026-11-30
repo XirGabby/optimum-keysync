@@ -201,14 +201,33 @@ def test_userinfo_in_url_rejected(tmp_path: Path) -> None:
             from_env({**_BASE, "api_url": url, "indices_file": indices})
 
 
-def test_plaintext_beacon_url_rejected(tmp_path: Path) -> None:
+def test_plaintext_beacon_url_accepted(tmp_path: Path) -> None:
+    """Issue #23: the README Quickstart beacon example is plain http on a
+    non-loopback host, and the beacon client sends no credentials — so a
+    plaintext beacon URL is accepted. API/auth URLs stay https-only."""
     pubkeys = tmp_path / "p.txt"
     pubkeys.write_text("")
-    with pytest.raises(ValueError, match="must use https"):
+    cfg = from_env(
+        {
+            **_BASE,
+            "beacon_url": "http://beacon.example.com",
+            "pubkeys_file": pubkeys,
+        }
+    )
+    assert cfg.beacon_url == "http://beacon.example.com"
+
+
+def test_userinfo_in_beacon_url_rejected(tmp_path: Path) -> None:
+    """Plaintext is allowed for the beacon URL, but embedded userinfo is
+    not — the beacon client sends no credentials, so there is never a
+    reason to put any in the URL."""
+    pubkeys = tmp_path / "p.txt"
+    pubkeys.write_text("")
+    with pytest.raises(ValueError, match="userinfo"):
         from_env(
             {
                 **_BASE,
-                "beacon_url": "http://beacon.example.com",
+                "beacon_url": "http://user:pass@beacon.example.com",
                 "pubkeys_file": pubkeys,
             }
         )
