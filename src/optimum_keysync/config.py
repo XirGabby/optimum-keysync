@@ -29,7 +29,7 @@ _DEFAULT_NETWORK = "mainnet"
 _DEFAULT_CHAIN_ID = "0x1"
 
 
-def _require_https(name: str, url: str) -> None:
+def _require_https(name: str, url: str, allow_plaintext: bool = False) -> None:
     """Reject plaintext URLs against non-loopback hosts at config time.
 
     keysync carries the `ovi_live_*` on the wire as the Bearer of every
@@ -42,6 +42,12 @@ def _require_https(name: str, url: str) -> None:
     The `ovi_live_*` is the credential — embedding additional creds in
     the URL is bad hygiene and tools tend to log full URLs at debug
     level, leaking whatever was put there.
+
+    `allow_plaintext` is for the beacon URL only: the beacon client
+    makes plain GETs and never sends the API key (no Authorization
+    header), so a plaintext beacon on the LAN, a Docker service name,
+    or a Kubernetes service is safe — the README Quickstart example
+    (`http://your-beacon-node:5052`) relies on it.
     """
     if not url:
         return
@@ -63,7 +69,9 @@ def _require_https(name: str, url: str) -> None:
                 f"hostless URL passes config but fails at request time."
             )
         return
-    if parts.scheme == "http" and (parts.hostname or "") in _PLAINTEXT_OK_HOSTS:
+    if parts.scheme == "http" and parts.hostname and (
+        allow_plaintext or parts.hostname in _PLAINTEXT_OK_HOSTS
+    ):
         return
     raise ValueError(
         f"{name} must use https:// (got {url!r}). Plaintext is only allowed "
@@ -162,7 +170,7 @@ class KeysyncConfig(BaseModel):
         _require_https("KEYSYNC_API_URL", self.api_url)
         _require_https("KEYSYNC_AUTH_URL", self.auth_url)
         if self.beacon_url:
-            _require_https("KEYSYNC_BEACON_URL", self.beacon_url)
+            _require_https("KEYSYNC_BEACON_URL", self.beacon_url, allow_plaintext=True)
         return self
 
 
