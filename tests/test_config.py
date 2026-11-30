@@ -153,6 +153,25 @@ def test_hostless_https_url_rejected(tmp_path: Path) -> None:
             from_env({**_BASE, "api_url": url, "indices_file": indices})
 
 
+def test_hostless_http_beacon_url_rejected_with_host_message(
+    tmp_path: Path,
+) -> None:
+    """A hostless http beacon URL must fail with the missing-host error,
+    not the misleading scheme error (CodeRabbit round 2 on #28: the
+    scheme is fine, the host is missing)."""
+    pubkeys = tmp_path / "p.txt"
+    pubkeys.write_text("")
+    for url in ("http://", "http:///path", "http:/beacon.example"):
+        with pytest.raises(ValueError, match="must include a host"):
+            from_env(
+                {
+                    **_BASE,
+                    "beacon_url": url,
+                    "pubkeys_file": pubkeys,
+                }
+            )
+
+
 def test_plaintext_loopback_allowed_for_dev(tmp_path: Path) -> None:
     indices = tmp_path / "i.json"
     indices.write_text("[]")

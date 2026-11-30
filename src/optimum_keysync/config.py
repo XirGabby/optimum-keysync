@@ -64,12 +64,12 @@ def _require_https(name: str, url: str, allow_plaintext: bool = False) -> None:
             f"{name} must include a scheme, e.g. https:// (got {url!r}); a bare "
             f"host like 'console.getoptimum.xyz' is rejected."
         )
+    if parts.scheme in ("http", "https") and not parts.hostname:
+        raise ValueError(
+            f"{name} must include a host (got {url!r}); a scheme-only or "
+            f"hostless URL passes config but fails at request time."
+        )
     if parts.scheme == "https":
-        if not parts.hostname:
-            raise ValueError(
-                f"{name} must include a host (got {url!r}); a scheme-only or "
-                f"hostless URL passes config but fails at request time."
-            )
         return
     if parts.scheme == "http" and parts.hostname and (
         allow_plaintext or parts.hostname in _PLAINTEXT_OK_HOSTS
