@@ -46,8 +46,10 @@ def _require_https(name: str, url: str, allow_plaintext: bool = False) -> None:
     `allow_plaintext` is for the beacon URL only: the beacon client
     makes plain GETs and never sends the API key (no Authorization
     header), so a plaintext beacon on the LAN, a Docker service name,
-    or a Kubernetes service is safe — the README Quickstart example
-    (`http://your-beacon-node:5052`) relies on it.
+    or a Kubernetes service does not expose the credential — the README
+    Quickstart example (`http://your-beacon-node:5052`) relies on it.
+    Omitting the key does not protect the HTTP responses themselves
+    from on-path modification, so plaintext requires a trusted network.
     """
     if not url:
         return
@@ -73,6 +75,11 @@ def _require_https(name: str, url: str, allow_plaintext: bool = False) -> None:
         allow_plaintext or parts.hostname in _PLAINTEXT_OK_HOSTS
     ):
         return
+    if allow_plaintext:
+        raise ValueError(
+            f"{name} must use http:// or https:// (got {url!r}); plaintext "
+            f"http is allowed for the beacon URL, but this scheme is not."
+        )
     raise ValueError(
         f"{name} must use https:// (got {url!r}). Plaintext is only allowed "
         f"for loopback hosts ({sorted(_PLAINTEXT_OK_HOSTS)}) — dev convenience only."
