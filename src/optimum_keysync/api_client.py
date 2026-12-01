@@ -43,6 +43,13 @@ class ValidatorAssignment:
     validator_index: int
     chain_id: str
     active: bool
+    # The chain id exactly as the Console stored it. `chain_id` is the
+    # canonical form used for comparison; `raw_chain_id` is what the
+    # unassign DELETE must carry so it matches the stored row (PR #27
+    # review: a row an older run wrote as "1" is not matched by a DELETE
+    # for "0x1"). None for rows constructed before this field existed;
+    # plan() falls back to `chain_id` then.
+    raw_chain_id: str | None = None
 
 
 @dataclass(frozen=True)
@@ -124,6 +131,10 @@ class ApiClient:
                         # still matches the desired "0x1" (issue #25).
                         chain_id=canonical_chain_id(str(r["chain_id"])),
                         active=bool(r.get("active", True)),
+                        # Keep the stored form alongside the canonical one
+                        # so plan() can unassign the row the Console
+                        # actually holds (PR #27 review).
+                        raw_chain_id=str(r["chain_id"]),
                     )
                 )
             except (KeyError, TypeError, ValueError) as e:

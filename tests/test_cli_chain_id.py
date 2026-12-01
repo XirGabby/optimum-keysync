@@ -121,9 +121,13 @@ def test_decimal_chain_id_is_the_same_chain(tmp_path: Path) -> None:
 
 
 @respx.mock
-def test_decimal_console_row_matches_hex_config(tmp_path: Path) -> None:
-    # Issue #25, other direction: config is "0x1" but Console returns the
-    # row as decimal "1" — the plan must still be a no-op.
+def test_decimal_console_row_is_replaced_with_canonical(tmp_path: Path) -> None:
+    # Issue #25, other direction — PR #27 review update: config is "0x1"
+    # but Console returns the row as decimal "1". The row is still desired,
+    # so it must be REPLACED (unassign the stored "1", assign "0x1"),
+    # not left as a no-op — otherwise the stale "1" row is never cleaned
+    # up. (This test previously asserted a no-op; the maintainer review
+    # changed that behaviour.)
     pk = "0x" + "a1" * 48
     respx.get("https://beacon.test/eth/v1/config/deposit_contract").mock(
         return_value=httpx.Response(200, json={"data": {"chain_id": "1"}})
@@ -149,4 +153,28 @@ def test_decimal_console_row_matches_hex_config(tmp_path: Path) -> None:
     result = CliRunner().invoke(main, ["diff", *_opts(pubkeys, "0x1")], catch_exceptions=False)
     assert result.exit_code == 0, result.output
     plan = json.loads(result.output[result.output.index("{"):])
-    assert plan["to_assign"] == [] and plan["to_unassign"] == [], plan
+    assert plan["to_assign"] == [[720396, "0x1"]], plan
+    assert plan["to_unassign"] == [[720396, "1"]], plan
+
+
+@respx.mock
+def test_decimal_console_row_no_longer_desired_unassigns_with_raw(tmp_path: Path) -> None:
+    # PR #27 review, second path: the stored "1" row is no longer desired
+    # at all, so the plan must DELETE it under the stored "1" — a DELETE
+    # for "0x1" would not match the row the Console holds.
+    respx.get("https://beacon.test/eth/v1/config/deposit_contract").mock(
+        return_value=httpx.Response(200, json={"data": {"chain_id": "1"}})
+    )
+    respx.get("https://api.test/api/v1/operators/42/validators").mock(
+        return_value=httpx.Response(
+            200,
+            json={"validators": [{"validator_index": 720396, "chain_id": "1", "active": True}]},
+        )
+    )
+    pubkeys = tmp_path / "p.txt"
+    pubkeys.write_text("")
+    result = CliRunner().invoke(main, ["diff", *_opts(pubkeys, "0x1")], catch_exceptions=False)
+    assert result.exit_code == 0, result.output
+    plan = json.loads(result.output[result.output.index("{"):])
+    assert plan["to_assign"] == [], plan
+    assert plan["to_unassign"] == [[720396, "1"]], plan

@@ -30,6 +30,17 @@ def _current(*pairs: tuple[int, str]) -> list[ValidatorAssignment]:
     ]
 
 
+def _current_raw(*triples: tuple[int, str, str]) -> list[ValidatorAssignment]:
+    """Current rows carrying the chain id exactly as the Console stored it:
+    (validator_index, canonical chain_id, raw stored chain_id)."""
+    return [
+        ValidatorAssignment(
+            validator_index=idx, chain_id=cid, raw_chain_id=raw, active=True
+        )
+        for idx, cid, raw in triples
+    ]
+
+
 def test_empty_both_yields_noop_plan() -> None:
     p = plan(_desired(), _current())
     assert p.is_noop
@@ -107,3 +118,40 @@ def test_inactive_undesired_assignment_needs_no_unassign() -> None:
     p = plan(_desired(), current)
     assert p.is_noop
     assert p.to_unassign == ()
+
+
+def test_noncanonical_stored_row_still_desired_is_replaced() -> None:
+    # PR #27 review: a row an older run stored as "1" for validator 7,
+    # still desired as "0x1", must be replaced — unassign the stored "1",
+    # then assign (and re-register) the canonical "0x1". Before the fix
+    # the plan was empty and the stale row stayed forever.
+    p = plan(_desired((7, "0x1")), _current_raw((7, "0x1", "1")))
+    assert p.to_assign == ((7, "0x1"),)
+    assert p.to_unassign == ((7, "1"),)
+    assert {r.validator_index for r in p.to_register} == {7}
+
+
+def test_noncanonical_stored_row_no_longer_desired_unassigns_with_raw() -> None:
+    # The row is gone from desired: the DELETE must carry the stored "1",
+    # not the canonical "0x1" — the Console would not match "0x1" against
+    # the stored row.
+    p = plan(_desired(), _current_raw((7, "0x1", "1")))
+    assert p.to_assign == ()
+    assert p.to_unassign == ((7, "1"),)
+    assert p.to_register == ()
+
+
+def test_canonical_row_with_raw_still_desired_is_noop() -> None:
+    # A row stored canonically behaves exactly as before: still desired
+    # means no work at all.
+    p = plan(_desired((7, "0x1")), _current_raw((7, "0x1", "0x1")))
+    assert p.is_noop
+    assert p.to_assign == ()
+    assert p.to_unassign == ()
+
+
+def test_canonical_row_no_longer_desired_unassigns_canonical() -> None:
+    # And a canonical row that is gone unassigns under "0x1" as before.
+    p = plan(_desired(), _current_raw((7, "0x1", "0x1")))
+    assert p.to_assign == ()
+    assert p.to_unassign == ((7, "0x1"),)

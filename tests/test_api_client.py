@@ -35,8 +35,12 @@ def test_list_validators_parses_assignments() -> None:
     c = ApiClient(API_URL)
     out = c.list_validators("42", "mainnet", "jwt-token")
     assert out == [
-        ValidatorAssignment(validator_index=1, chain_id="0x1", active=True),
-        ValidatorAssignment(validator_index=2, chain_id="0x1", active=False),
+        ValidatorAssignment(
+            validator_index=1, chain_id="0x1", active=True, raw_chain_id="0x1"
+        ),
+        ValidatorAssignment(
+            validator_index=2, chain_id="0x1", active=False, raw_chain_id="0x1"
+        ),
     ]
 
 
@@ -200,6 +204,35 @@ def test_list_validators_normalizes_decimal_chain_id() -> None:
     c = ApiClient(API_URL)
     out = c.list_validators("42", "mainnet", "jwt-token")
     assert out == [
-        ValidatorAssignment(validator_index=1, chain_id="0x1", active=True),
-        ValidatorAssignment(validator_index=2, chain_id="0x4268", active=True),
+        ValidatorAssignment(
+            validator_index=1, chain_id="0x1", active=True, raw_chain_id="1"
+        ),
+        ValidatorAssignment(
+            validator_index=2, chain_id="0x4268", active=True, raw_chain_id="17000"
+        ),
+    ]
+
+
+@respx.mock
+def test_list_validators_preserves_raw_chain_id_for_int_row() -> None:
+    # PR #27 review: the stored form must survive even when the Console
+    # sends the chain id as a JSON number, so plan() can unassign the
+    # exact row the Console holds.
+    respx.get(API_URL + "/api/v1/operators/42/validators").mock(
+        return_value=httpx.Response(
+            200,
+            json={
+                "operator_id": "42",
+                "validators": [
+                    {"validator_index": 7, "chain_id": 1, "active": True},
+                ],
+            },
+        )
+    )
+    c = ApiClient(API_URL)
+    out = c.list_validators("42", "mainnet", "jwt-token")
+    assert out == [
+        ValidatorAssignment(
+            validator_index=7, chain_id="0x1", active=True, raw_chain_id="1"
+        ),
     ]

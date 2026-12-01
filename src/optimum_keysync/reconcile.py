@@ -50,10 +50,28 @@ def plan(
     # (active=False) for a desired validator must fall into add_keys so it
     # gets re-registered and re-assigned rather than masked as already-current;
     # inactive rows we don't want need no unassign call.
-    current_keys = {(a.validator_index, a.chain_id) for a in current if a.active}
+    active = [a for a in current if a.active]
+    current_keys = {(a.validator_index, a.chain_id) for a in active}
+    # The chain id exactly as the Console stored it, keyed by the canonical
+    # (validator, chain) pair. Falls back to the canonical form for rows
+    # built without a raw value (e.g. older callers).
+    raw_by_key = {
+        (a.validator_index, a.chain_id): (a.raw_chain_id or a.chain_id)
+        for a in active
+    }
 
-    add_keys = desired_keys - current_keys
-    remove_keys = current_keys - desired_keys
+    # A row stored under a non-canonical chain id (e.g. "1" from an older
+    # run) must be REPLACED even when its canonical key is still desired:
+    # unassign under the stored id, then assign under the canonical one.
+    # Otherwise the stale row is never cleaned up (PR #27 review).
+    replace_keys = {
+        key
+        for key, raw in raw_by_key.items()
+        if raw != key[1] and key in desired_keys
+    }
+
+    add_keys = (desired_keys - current_keys) | replace_keys
+    remove_keys = (current_keys - desired_keys) | replace_keys
 
     # to_register MUST mirror the to_assign set: every assignment requires
     # an eth_validator_keys row to exist first. The server is idempotent on
@@ -70,7 +88,12 @@ def plan(
         for k in sorted(add_keys)
     )
     to_assign = tuple(sorted(add_keys))
-    to_unassign = tuple(sorted(remove_keys))
+    # Unassign under the chain id the Console stored — a DELETE for the
+    # canonical id would not match a row stored as "1" (PR #27 review).
+    # For canonical rows raw == canonical, so behaviour is unchanged.
+    to_unassign = tuple(
+        sorted((idx, raw_by_key[(idx, cid)]) for (idx, cid) in remove_keys)
+    )
 
     return ReconcilePlan(
         to_register=to_register,
