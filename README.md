@@ -86,8 +86,10 @@ keysync show                  # print currently-assigned validators
 `--max-deletes` is the guardrail against a misconfigured input wiping out an
 operator's assignments: keysync refuses to unassign more than N validators in a
 single run. Bump it when a large exit is expected. A replacement migration
-counts each stale stored row as one delete — a validator the Console holds
-under both "1" and "0x1" counts twice when it is replaced or removed.
+counts each stale stored row as one delete — replacing a validator the Console holds
+under both "1" and "0x1" deletes only the stale "1" row and keeps the canonical
+"0x1" one, so it counts once; removing it deletes both rows and counts twice.
+Inactive rows are never counted.
 
 ## What it does
 
