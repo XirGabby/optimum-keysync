@@ -178,3 +178,47 @@ def test_decimal_console_row_no_longer_desired_unassigns_with_raw(tmp_path: Path
     plan = json.loads(result.output[result.output.index("{"):])
     assert plan["to_assign"] == [], plan
     assert plan["to_unassign"] == [[720396, "1"]], plan
+
+
+@respx.mock
+def test_duplicate_console_rows_still_desired_unassigns_only_stale(tmp_path: Path) -> None:
+    # CodeRabbit Behavior Safety on PR #27: the Console holds BOTH a "1"
+    # row and a "0x1" row for the same validator (the #25 bug wrote the
+    # decimal row; a later run added the canonical one alongside it).
+    # Still desired: the stale "1" row is unassigned under "1" and the
+    # canonical row stays — no assign. Both listing orders give the
+    # same plan.
+    pk = "0x" + "a1" * 48
+    for rows in (
+        [
+            {"validator_index": 720396, "chain_id": "1", "active": True},
+            {"validator_index": 720396, "chain_id": "0x1", "active": True},
+        ],
+        [
+            {"validator_index": 720396, "chain_id": "0x1", "active": True},
+            {"validator_index": 720396, "chain_id": "1", "active": True},
+        ],
+    ):
+        respx.get("https://beacon.test/eth/v1/config/deposit_contract").mock(
+            return_value=httpx.Response(200, json={"data": {"chain_id": "1"}})
+        )
+        respx.get("https://beacon.test/eth/v1/beacon/states/head/validators").mock(
+            return_value=httpx.Response(
+                200,
+                json={
+                    "data": [
+                        {"index": "720396", "status": "active_ongoing", "validator": {"pubkey": pk}}
+                    ]
+                },
+            )
+        )
+        respx.get("https://api.test/api/v1/operators/42/validators").mock(
+            return_value=httpx.Response(200, json={"validators": rows})
+        )
+        pubkeys = tmp_path / "p.txt"
+        pubkeys.write_text(pk + "\n")
+        result = CliRunner().invoke(main, ["diff", *_opts(pubkeys, "0x1")], catch_exceptions=False)
+        assert result.exit_code == 0, result.output
+        plan = json.loads(result.output[result.output.index("{"):])
+        assert plan["to_assign"] == [], plan
+        assert plan["to_unassign"] == [[720396, "1"]], plan

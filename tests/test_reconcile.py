@@ -155,3 +155,39 @@ def test_canonical_row_no_longer_desired_unassigns_canonical() -> None:
     p = plan(_desired(), _current_raw((7, "0x1", "0x1")))
     assert p.to_assign == ()
     assert p.to_unassign == ((7, "0x1"),)
+
+
+def test_duplicate_stored_rows_still_desired_unassigns_only_stale() -> None:
+    # CodeRabbit Behavior Safety on PR #27: the Console can hold BOTH a
+    # "1" row and a "0x1" row for one validator — the #25 bug wrote the
+    # decimal row, and a later run may have added the canonical one
+    # alongside it instead of replacing it. When the canonical key is
+    # still desired, the stale "1" row must be unassigned under "1"
+    # while the canonical row stays untouched: no assign, no re-register.
+    # The old code collapsed both rows into one canonical key, so only
+    # one raw id (whichever the dict kept last) landed in to_unassign
+    # and the other stale row survived. Both row orders must give the
+    # same plan.
+    for rows in (
+        ((7, "0x1", "1"), (7, "0x1", "0x1")),
+        ((7, "0x1", "0x1"), (7, "0x1", "1")),
+    ):
+        p = plan(_desired((7, "0x1")), _current_raw(*rows))
+        assert p.to_assign == ()
+        assert p.to_unassign == ((7, "1"),)
+        assert p.to_register == ()
+
+
+def test_duplicate_stored_rows_no_longer_desired_unassigns_both() -> None:
+    # Same duplication, validator gone from desired: BOTH stored rows
+    # must be unassigned, each under its own stored id, deterministically
+    # regardless of the order the Console listed them in.
+    for rows in (
+        ((7, "0x1", "1"), (7, "0x1", "0x1")),
+        ((7, "0x1", "0x1"), (7, "0x1", "1")),
+    ):
+        p = plan(_desired(), _current_raw(*rows))
+        assert p.to_assign == ()
+        # Sorted by (index, chain id): "0x1" < "1" lexicographically.
+        assert p.to_unassign == ((7, "0x1"), (7, "1"))
+        assert p.to_register == ()
